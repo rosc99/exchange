@@ -141,7 +141,16 @@ const CATS=['餐飲','交通','住宿','購物','票券','其他'];
 const CC=['#22d3ee','#818cf8','#fb923c','#f472b6','#facc15','#94a3b8'];
 const fresh=()=>({names:['家庭','胸毛','老大'],weights:[3,1,1],trip:'JPY',mode:'rec',rates:{},fetched:0,manual:{},lock:{},records:[],del:{},su:0});
 const jget=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
-let CFG=Object.assign({url:'',key:'',code:'',on:false,dirty:false},jget(CKEY)||{});
+const DEFAULT_CFG={
+  url:'https://thenjngozxceinhswaro.supabase.co',
+  key:'貼上您的_sb_publishable_金鑰',
+  code:'換成16碼以上的隨機同步代碼',
+  on:true,
+  dirty:false
+};
+const SAVED_CFG=jget(CKEY)||{};
+let CFG=Object.assign({},DEFAULT_CFG,SAVED_CFG,SAVED_CFG.url?{}:{url:DEFAULT_CFG.url,key:DEFAULT_CFG.key,code:DEFAULT_CFG.code,on:true});
+
 let S=fresh(),type='exp',who=0,split='share',editId=null,offline=false,noStore=false,tm=0,syncing=false,syncMsg='';
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d)S=clean(d)}catch(e){noStore=true}
 
