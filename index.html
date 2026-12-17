@@ -14,7 +14,7 @@ body{font:16px/1.55 system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",s
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.5;
   background-image:linear-gradient(rgba(34,211,238,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.06) 1px,transparent 1px);background-size:32px 32px}
 main{position:relative;z-index:1;max-width:440px;margin:auto;padding:12px 12px calc(88px + env(safe-area-inset-bottom))}
-.num,.big,.kpi b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.num,.big{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
 .top{display:flex;justify-content:space-between;align-items:center;margin:2px 2px 12px}
 .top b{letter-spacing:.18em;font-size:14px;color:var(--c0);text-shadow:0 0 12px rgba(34,211,238,.6);font-family:ui-monospace,Menlo,Consolas,monospace}
 .chip{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--sub);background:rgba(8,17,42,.7)}
@@ -42,17 +42,7 @@ label{display:block;font-size:13px;color:var(--sub);margin-top:8px}
 .bar{height:10px;background:#0a1632;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 45%,transparent),var(--c));box-shadow:0 0 10px var(--c);border-radius:9px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
-.kpi{margin:0;padding:10px;text-align:center}
-.kpi b{display:block;font-size:15px;color:var(--c0);margin-top:2px;white-space:nowrap}
 .hb{margin-top:10px}
-.stack{display:flex;height:16px;border-radius:9px;overflow:hidden;border:1px solid var(--line);margin:8px 0;background:#0a1632}
-.stack i{display:block;height:100%}
-.cols{display:flex;gap:6px;align-items:flex-end;height:150px;overflow-x:auto;padding:4px 0 2px}
-.col{flex:0 0 38px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%}
-.col i{display:block;width:22px;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,var(--c0),#6366f1);box-shadow:0 0 12px rgba(34,211,238,.45)}
-.col .cv{font-size:10px;color:var(--c0);font-family:ui-monospace,Menlo,monospace}
-.col .cd{font-size:10px;color:var(--sub)}
 .three{margin:8px 0;border-top:1px solid var(--line)}
 .three .line{border-bottom:1px solid var(--line);padding:3px 0;font-size:14px}
 .tools{display:flex;gap:8px;margin-bottom:10px}.tools button{flex:1}
@@ -69,11 +59,14 @@ a{color:var(--c0)}
 <div id="warn" class="card" style="color:#fbbf24;background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.4)" hidden></div>
 
 <div data-page="home">
-  <div class="kpis" id="kpi"></div>
   <div id="parties"></div>
-  <div class="card"><h2>分攤佔比</h2><div id="stack"></div></div>
+  <div class="card"><h2>匯率快算</h2>
+    <div class="row" style="margin:0"><label style="margin:0"><span id="fxName"></span><input id="fxA" type="number" inputmode="decimal" min="0" step="any"></label><label style="margin:0">台幣 TWD<input id="fxB" type="number" inputmode="decimal" min="0" step="any"></label></div>
+    <div id="fxRate" class="muted" style="margin-top:6px"></div>
+  </div>
   <div class="card"><h2>花費分類</h2><div id="catChart"></div></div>
-  <div class="card"><h2>每日花費</h2><div id="dayChart"></div></div>
+  <div class="card"><h2>最近紀錄</h2><div id="recent" class="three"></div></div>
+  <div class="card"><h2>預繳紀錄</h2><div id="depLog" class="three"></div></div>
   <button id="copy" class="pri">複製對帳文字（貼到 LINE）</button>
   <textarea id="copyBox" rows="10" style="margin-top:8px" hidden></textarea>
 </div>
@@ -151,7 +144,7 @@ const DEFAULT_CFG={
 const SAVED_CFG=jget(CKEY)||{};
 let CFG=Object.assign({},DEFAULT_CFG,SAVED_CFG,SAVED_CFG.url?{}:{url:DEFAULT_CFG.url,key:DEFAULT_CFG.key,code:DEFAULT_CFG.code,on:true});
 
-let S=fresh(),type='exp',who=0,split='share',editId=null,offline=false,noStore=false,tm=0,syncing=false,syncMsg='';
+let fxLast='fxA',S=fresh(),type='exp',who=0,split='share',editId=null,offline=false,noStore=false,tm=0,syncing=false,syncMsg='';
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d)S=clean(d)}catch(e){noStore=true}
 
 const obj=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:{};
@@ -187,13 +180,12 @@ const rateOf=r=>r.cur==='TWD'?1:(S.mode==='rec'&&r.rate?r.rate:now(r.cur));
 const shares=r=>{const s=r.parts.reduce((a,b)=>a+b,0);return r.parts.map(p=>s?r.amt*p/s:0)};
 
 function calc(){
-  const t={dep:[0,0,0],paid:[0,0,0],owe:[0,0,0],cat:CATS.map(()=>0),day:{},n:0,missing:0};
+  const t={dep:[0,0,0],paid:[0,0,0],owe:[0,0,0],cat:CATS.map(()=>0),missing:0};
   for(const r of S.records){
     const x=rateOf(r);if(!x){t.missing++;continue}
     const v=r.amt*x;
     if(r.type==='dep'){t.dep[r.who]+=v;continue}
-    t.n++;t.paid[r.who]+=v;t.cat[CATS.indexOf(r.cat)]+=v;
-    if(r.date)t.day[r.date]=(t.day[r.date]||0)+v;
+    t.paid[r.who]+=v;t.cat[CATS.indexOf(r.cat)]+=v;
     shares(r).forEach((a,i)=>t.owe[i]+=a*x);
   }
   t.bal=t.dep.map((d,i)=>Math.round(d+t.paid[i]-t.owe[i]));
@@ -208,7 +200,6 @@ function familyNet(t){const n=-(t.bal[1]+t.bal[2]);return n?`結算後${n>0?'應
 function options(el,list,val){el.innerHTML=list.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join('');el.value=list.some(x=>x[0]===val)?val:list[0][0]}
 const seg=(id,v)=>[...$(id).children].forEach(b=>b.classList.toggle('on',b.dataset.v===String(v)));
 const shareOpts=v=>{const a=[];for(let i=0;i<=20;i++)a.push(i/2);if(!a.includes(+v))a.push(+v);a.sort((x,y)=>x-y);return a.map(x=>`<option value="${x}"${x===+v?' selected':''}>${x?x+' 份':'0（不分攤）'}</option>`).join('')};
-const abbr=v=>v>=1000?(v/1000).toFixed(1)+'k':String(Math.round(v));
 
 function chip(){
   const c=$('chip');
@@ -222,22 +213,22 @@ function render(){
   $('warn').textContent=[t.missing?`有 ${t.missing} 筆缺匯率，未計入結算，請到設定更新或手動輸入。`:'',offline?'目前離線，使用快取或手動匯率。':'',noStore?'此環境無法儲存，請下載後用瀏覽器開啟。':''].join('');
   $('warn').hidden=!$('warn').textContent;
   chip();
-  const sum=t.cat.reduce((a,b)=>a+b,0),days=Object.entries(t.day).sort();
-  $('kpi').innerHTML=[['總支出',money(sum)],['筆數',t.n+' 筆'],['日均',money(days.length?sum/days.length:0)]].map(([a,b])=>`<div class="card kpi"><div class="muted">${a}</div><b>${b}</b></div>`).join('');
+  const sum=t.cat.reduce((a,b)=>a+b,0);
 
   $('parties').innerHTML=n.map((name,i)=>{
     const have=i?t.dep[i]+t.paid[i]:t.paid[0],used=t.owe[i],pct=have?Math.min(100,used/have*100):(used?100:0);
     return`<div class="card party" style="--c:var(--c${i})"><div class="line"><h2>${esc(name)}</h2><span class="muted">${i?'預繳扣款':'代收代墊'}</span></div><div class="big">${i?verdict(i,t.bal[i]):familyNet(t)}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="line muted"><span>${i?`預繳 ${money(t.dep[i])}${t.paid[i]?`＋代付 ${money(t.paid[i])}`:''}`:`已代墊 ${money(t.paid[0])}`}</span><span>${i?'已扣':'自家花費'} ${money(used)}</span></div>${i?'':`<div class="muted">已代收預繳 ${money(t.dep[1]+t.dep[2])}</div>`}</div>`;
   }).join('');
 
-  const oweSum=t.owe.reduce((a,b)=>a+b,0);
-  $('stack').innerHTML=oweSum?`<div class="stack">${t.owe.map((v,i)=>`<i style="width:${v/oweSum*100}%;background:var(--c${i});box-shadow:0 0 10px var(--c${i})"></i>`).join('')}</div>`+n.map((nm,i)=>`<div class="line"><span><b class="dot" style="background:var(--c${i})"></b>${esc(nm)}</span><span class="num">${money(t.owe[i])}（${Math.round(t.owe[i]/oweSum*100)}%）</span></div>`).join(''):'<div class="muted">尚無資料</div>';
-
   const cats=CATS.map((c,i)=>({c,i,v:t.cat[i]})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v),mx=cats.length?cats[0].v:0;
   $('catChart').innerHTML=cats.length?cats.map(x=>`<div class="hb"><div class="line"><span><b class="dot" style="background:${CC[x.i]}"></b>${x.c}</span><span class="num">${money(x.v)}（${Math.round(x.v/sum*100)}%）</span></div><div class="bar" style="--c:${CC[x.i]}"><i style="width:${x.v/mx*100}%"></i></div></div>`).join(''):'<div class="muted">尚無資料</div>';
 
-  const dm=Math.max(...days.map(d=>d[1]),0);
-  $('dayChart').innerHTML=days.length?`<div class="cols">${days.map(([d,v])=>`<div class="col" title="${esc(d)}　${money(v)}"><span class="cv">${abbr(v)}</span><i style="height:${Math.max(4,v/dm*88)}px"></i><span class="cd">${md(d)}</span></div>`).join('')}</div>`:'<div class="muted">尚無資料</div>';
+  const recs=[...S.records].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+  const item=(r,title,sub)=>`<div class="line"><span>${title}<div class="muted">${sub}</div></span><span class="num">${money(r.amt,r.cur)}${r.cur!=='TWD'&&rateOf(r)?`<div class="muted">${money(r.amt*rateOf(r))}</div>`:''}</span></div>`;
+  const none='<div class="muted" style="padding-top:6px">尚無資料</div>';
+  $('recent').innerHTML=recs.filter(r=>r.type==='exp').slice(0,5).map(r=>item(r,esc(r.item),`${md(r.date)}｜${r.cat}｜${esc(n[r.who])}付款`)).join('')||none;
+  $('depLog').innerHTML=recs.filter(r=>r.type==='dep').map(r=>item(r,esc(n[r.who]),md(r.date)+(r.note?'｜'+esc(r.note):''))).join('')||none;
+  fx(fxLast);
 
   options($('filter'),[['','全部紀錄'],['dep','只看預繳款'],...CATS.map(c=>[c,c])],$('filter').value);
   $('list').innerHTML=visible().reverse().map(r=>{
@@ -251,6 +242,14 @@ function render(){
   $('lock').checked=!!S.lock[S.trip];$('manual').hidden=!S.lock[S.trip];
   if(document.activeElement!==$('manual'))$('manual').value=S.manual[S.trip]||'';
 }
+// 匯率快算：from 是使用者正在輸入的欄位
+function fx(from){
+  const x=now(S.trip),to=from==='fxA'?'fxB':'fxA',v=$(from).value;
+  $('fxName').textContent=CURS[S.trip]+' '+S.trip;
+  $('fxRate').textContent=x?`1 ${S.trip} = ${+x.toPrecision(5)} TWD`:'尚無匯率，請到設定更新';
+  $(to).value=x&&v!==''?+(from==='fxA'?v*x:v/x).toFixed(2):'';
+}
+['fxA','fxB'].forEach(id=>$(id).oninput=()=>{fxLast=id;fx(id)});
 function visible(){
   const f=$('filter').value;
   return S.records.filter(r=>!f||(f==='dep'?r.type==='dep':r.type==='exp'&&r.cat===f)).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
